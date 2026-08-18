@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { SESSION_COOKIE, verifySessionToken } from "@/lib/session";
 
-const PUBLIC = ["/login", "/reset"];
+const PUBLIC = ["/login", "/reset", "/api/auth"];
 export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
-  if (PUBLIC.some(p => pathname.startsWith(p)) || pathname.startsWith("/api/auth")) return NextResponse.next();
+  if (PUBLIC.some(p => pathname === p || pathname.startsWith(p + "/"))) return NextResponse.next();
   const tok = req.cookies.get(SESSION_COOKIE)?.value;
   const uid = tok ? await verifySessionToken(tok) : null;
   if (!uid) {

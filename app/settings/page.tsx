@@ -11,7 +11,7 @@ const LABELS: Record<string, string> = {
 export default function Settings() {
   const [rates, setRates] = useState<Record<string, number> | null>(null);
   const [pw, setPw] = useState(""); const [msg, setMsg] = useState("");
-  useEffect(() => { fetch("/api/settings").then(r => r.json()).then(d => setRates(d.rates)); }, []);
+  useEffect(() => { fetch("/api/settings").then(r => { if (r.status === 401) { window.location.href = "/login"; return null; } return r.json(); }).then(d => { if (d) setRates(d.rates); }); }, []);
   async function save(e: React.FormEvent) {
     e.preventDefault(); setMsg("");
     const body: { rates?: Record<string, number>; newPassword?: string } = { rates: rates! };

@@ -9,7 +9,7 @@ export default function AddSell() {
   const [pos, setPos] = useState<Position | null>(null);
   const [f, setF] = useState({ qty: "", price: "", date: today, note: "" });
   const [err, setErr] = useState("");
-  useEffect(() => { fetch("/api/positions").then(r => r.json()).then(d => setPos(d.positions.find((p: Position) => p.id === id) ?? null)); }, [id]);
+  useEffect(() => { fetch("/api/positions").then(r => { if (r.status === 401) { window.location.href = "/login"; return null; } return r.json(); }).then(d => { if (d) setPos(d.positions.find((p: Position) => p.id === id) ?? null); }); }, [id]);
   async function submit(e: React.FormEvent) {
     e.preventDefault(); setErr("");
     const r = await fetch(`/api/positions/${id}/fills`, { method: "POST", headers: { "content-type": "application/json" },
