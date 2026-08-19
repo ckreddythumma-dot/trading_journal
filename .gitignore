@@ -43,3 +43,7 @@ next-env.d.ts
 
 # superpowers workflow files (local process notes, not app code)
 .superpowers/
+
+# Next.js auto-generated agent files
+AGENTS.md
+CLAUDE.md
