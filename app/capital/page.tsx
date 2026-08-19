@@ -6,21 +6,26 @@ const inr = (n: number) => "₹" + n.toLocaleString("en-IN", { minimumFractionDi
 const inr0 = (n: number) => "₹" + n.toLocaleString("en-IN", { maximumFractionDigits: 0 });
 
 type Flags = { milestoneHit: boolean; emergencyTargetHit: boolean; consecutiveLoss: boolean; debtCleared: boolean };
+type AssetAmt = { id: string; name: string; rupees: number };
+type Asset = { id: string; name: string; pct: number };
 type Month = {
   id: string; month: string; note: string | null; netRupees: number; isLoss: boolean;
   reinvestRupees: number; emergencyRupees: number; spendsRupees: number; debtRupees: number;
-  capitalBeforeRupees: number; capitalAfterRupees: number; flags: Flags;
+  assets: AssetAmt[]; capitalBeforeRupees: number; capitalAfterRupees: number; flags: Flags;
 };
 type Summary = {
   capitalRupees: number; emergencyBalanceRupees: number; emergencyTargetRupees: number; emergencyProgressPct: number;
   debtTotalRupees: number; debtRemainingRupees: number;
-  runReinvestRupees: number; runSpendsRupees: number; runDebtRupees: number; consecutiveLossStreak: number;
+  runReinvestRupees: number; runSpendsRupees: number; runDebtRupees: number;
+  assetTotals: AssetAmt[]; consecutiveLossStreak: number;
 };
 type Config = {
   reinvestPct: number; emergencyPct: number; spendsPct: number; debtPct: number;
   emergencyTargetRupees: number; lossCapRupees: number; milestoneRupees: number;
-  debtTotalRupees: number; startingCapitalRupees: number;
+  debtTotalRupees: number; startingCapitalRupees: number; assets: Asset[];
 };
+
+const ASSET_COLORS = ["#c084fc", "#38bdf8", "#fb923c", "#facc15", "#4ade80", "#f472b6"];
 
 const BUCKETS = [
   { key: "reinvestRupees", name: "Reinvest → capital", color: "#6b8cff", pctKey: "reinvestPct" },
@@ -70,11 +75,42 @@ export default function Capital() {
     });
     setMsg(r.ok ? "Plan saved — all months recalculated." : "Save failed."); if (r.ok) load();
   }
+  function addAsset() {
+    if (!config) return;
+    const id = "a" + Math.random().toString(36).slice(2, 8);
+    setConfig({ ...config, assets: [...config.assets, { id, name: "", pct: 0 }] });
+  }
+  function updateAsset(id: string, patch: Partial<Asset>) {
+    if (!config) return;
+    setConfig({ ...config, assets: config.assets.map(a => a.id === id ? { ...a, ...patch } : a) });
+  }
+  function removeAsset(id: string) {
+    if (!config) return;
+    setConfig({ ...config, assets: config.assets.filter(a => a.id !== id) });
+  }
 
   if (loading || !summary || !config) return <div className="wrap"><Nav active="capital" /><p style={{ color: "var(--muted)" }}>Loading…</p></div>;
 
   const latest = months[0];
-  const pctSum = config.reinvestPct + config.emergencyPct + config.spendsPct + config.debtPct;
+  const pctSum = config.reinvestPct + config.emergencyPct + config.spendsPct + config.debtPct
+    + config.assets.reduce((s, a) => s + a.pct, 0);
+
+  // ---- income analysis (derived client-side from months) ----
+  const asc = [...months].reverse();
+  const nets = asc.map(m => m.netRupees);
+  const totalNet = nets.reduce((s, n) => s + n, 0);
+  const avgNet = nets.length ? totalNet / nets.length : 0;
+  const totalProfit = nets.filter(n => n > 0).reduce((s, n) => s + n, 0);
+  const totalLoss = nets.filter(n => n < 0).reduce((s, n) => s + n, 0);
+  const winMonths = nets.filter(n => n > 0).length;
+  const lossMonths = nets.filter(n => n < 0).length;
+  const winRate = nets.length ? Math.round((winMonths / nets.length) * 100) : 0;
+  const best = asc.reduce<Month | null>((b, m) => (!b || m.netRupees > b.netRupees ? m : b), null);
+  const worst = asc.reduce<Month | null>((b, m) => (!b || m.netRupees < b.netRupees ? m : b), null);
+  const maxAbs = Math.max(1, ...nets.map(n => Math.abs(n)));
+  const streak = summary.consecutiveLossStreak > 0
+    ? { type: "loss", n: summary.consecutiveLossStreak }
+    : { type: "profit", n: (() => { let c = 0; for (const m of months) { if (m.isLoss) break; c++; } return c; })() };
 
   return (
     <div className="wrap"><Nav active="capital" />
@@ -144,8 +180,15 @@ export default function Capital() {
               {BUCKETS.map(b => (
                 <div className="bucket" key={b.key}>
                   <span className="dot" style={{ background: b.color }} />
-                  <span className="name">{b.name}<span className="pct">{(config as Record<string, number>)[b.pctKey]}%</span></span>
+                  <span className="name">{b.name}<span className="pct">{(config as unknown as Record<string, number>)[b.pctKey]}%</span></span>
                   <span className="amt">{inr(latest[b.key] as number)}</span>
+                </div>
+              ))}
+              {latest.assets.map((a, i) => (
+                <div className="bucket" key={a.id}>
+                  <span className="dot" style={{ background: ASSET_COLORS[i % ASSET_COLORS.length] }} />
+                  <span className="name">{a.name}<span className="pct">{config.assets.find(x => x.id === a.id)?.pct ?? 0}%</span></span>
+                  <span className="amt">{inr(a.rupees)}</span>
                 </div>
               ))}
             </div>
@@ -160,7 +203,62 @@ export default function Capital() {
         <div className="bucket"><span className="dot" style={{ background: "#34d399" }} /><span className="name">Emergency fund balance</span><span className="amt">{inr0(summary.emergencyBalanceRupees)}</span></div>
         <div className="bucket"><span className="dot" style={{ background: "#f5b74e" }} /><span className="name">Rational spends</span><span className="amt">{inr0(summary.runSpendsRupees)}</span></div>
         <div className="bucket"><span className="dot" style={{ background: "#f2555a" }} /><span className="name">Debt repaid</span><span className="amt">{inr0(summary.runDebtRupees)}</span></div>
+        {summary.assetTotals.map((a, i) => (
+          <div className="bucket" key={a.id}><span className="dot" style={{ background: ASSET_COLORS[i % ASSET_COLORS.length] }} /><span className="name">{a.name}</span><span className="amt">{inr0(a.rupees)}</span></div>
+        ))}
       </div>
+
+      {/* Income analysis */}
+      {months.length > 0 && (
+        <div className="card" style={{ marginBottom: 12 }}>
+          <h2>Income analysis</h2>
+
+          {/* Net P&L trend */}
+          <div style={{ display: "flex", alignItems: "flex-end", gap: 4, height: 96, padding: "4px 0 0" }}>
+            {asc.map(m => {
+              const h = Math.round((Math.abs(m.netRupees) / maxAbs) * 42);
+              return (
+                <div key={m.id} title={`${m.month.slice(0, 7)}: ${inr(m.netRupees)}`}
+                  style={{ flex: 1, minWidth: 6, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", height: "100%" }}>
+                  <div style={{ flex: 1, display: "flex", alignItems: "flex-end", width: "100%" }}>
+                    {m.netRupees >= 0 && <span style={{ width: "100%", height: h, borderRadius: "3px 3px 0 0", background: "linear-gradient(180deg,#34d399,#2b9c74)" }} />}
+                  </div>
+                  <div style={{ height: 1, width: "100%", background: "var(--border)" }} />
+                  <div style={{ flex: 1, display: "flex", alignItems: "flex-start", width: "100%" }}>
+                    {m.netRupees < 0 && <span style={{ width: "100%", height: h, borderRadius: "0 0 3px 3px", background: "linear-gradient(180deg,#c0454a,#f2555a)" }} />}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+          <div style={{ fontSize: 10.5, color: "var(--faint)", textAlign: "center", margin: "4px 0 14px" }}>
+            {asc[0]?.month.slice(0, 7)} → {asc[asc.length - 1]?.month.slice(0, 7)} · net P&L per month
+          </div>
+
+          {/* Key totals */}
+          <div className="row2" style={{ gap: 10 }}>
+            <div className="stat"><div className="label">Cumulative net</div><div className={`value sm ${totalNet >= 0 ? "pos" : "neg"}`}>{inr0(totalNet)}</div></div>
+            <div className="stat"><div className="label">Avg / month</div><div className={`value sm ${avgNet >= 0 ? "pos" : "neg"}`}>{inr0(avgNet)}</div></div>
+          </div>
+          <div className="row2" style={{ gap: 10, marginTop: 10 }}>
+            <div className="stat"><div className="label">Best month</div><div className="value sm pos">{best ? inr0(best.netRupees) : "—"}</div><div style={{ fontSize: 10.5, color: "var(--faint)" }}>{best?.month.slice(0, 7)}</div></div>
+            <div className="stat"><div className="label">Worst month</div><div className="value sm neg">{worst ? inr0(worst.netRupees) : "—"}</div><div style={{ fontSize: 10.5, color: "var(--faint)" }}>{worst?.month.slice(0, 7)}</div></div>
+          </div>
+
+          {/* Win rate */}
+          <div style={{ marginTop: 14 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, color: "var(--muted)", marginBottom: 7 }}>
+              <span>Win rate · {winMonths}W / {lossMonths}L</span>
+              <span className="num">{winRate}% · {streak.n} {streak.type} streak</span>
+            </div>
+            <div className="bar"><span style={{ width: `${winRate}%`, background: "linear-gradient(90deg,#5670e6,#34d399)" }} /></div>
+            <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, color: "var(--faint)", marginTop: 8 }}>
+              <span>Total profit <b className="pos num">{inr0(totalProfit)}</b></span>
+              <span>Total loss <b className="neg num">{inr0(totalLoss)}</b></span>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* History */}
       {months.length > 0 && (
@@ -201,6 +299,17 @@ export default function Capital() {
               <div className="field"><label>Capital milestone ₹ (flag; 0 = off)</label><input type="number" step="0.01" value={config.milestoneRupees} onChange={e => setConfig({ ...config, milestoneRupees: Number(e.target.value) })} /></div>
               <div className="field"><label>Total debt ₹ (0 = not tracked)</label><input type="number" step="0.01" value={config.debtTotalRupees} onChange={e => setConfig({ ...config, debtTotalRupees: Number(e.target.value) })} /></div>
             </div>
+            <h3 style={{ marginTop: 6 }}>Custom asset buckets</h3>
+            <p style={{ fontSize: 12, color: "var(--muted)", marginTop: 0 }}>For milestone dilution — e.g. long-term equity, bonds, cash reserve. Each takes its % of a profit month.</p>
+            {config.assets.map((a, i) => (
+              <div className="row2" key={a.id} style={{ gridTemplateColumns: "1fr 90px 34px", gap: 8, alignItems: "end", marginBottom: 8 }}>
+                <div><label>Name<span className="dot" style={{ display: "inline-block", width: 8, height: 8, borderRadius: 2, marginLeft: 6, background: ASSET_COLORS[i % ASSET_COLORS.length] }} /></label>
+                  <input value={a.name} placeholder="e.g. Equity" onChange={e => updateAsset(a.id, { name: e.target.value })} /></div>
+                <div><label>%</label><input type="number" step="1" value={a.pct} onChange={e => updateAsset(a.id, { pct: Number(e.target.value) })} /></div>
+                <button type="button" className="danger" style={{ marginBottom: 1 }} onClick={() => removeAsset(a.id)}>✕</button>
+              </div>
+            ))}
+            <button type="button" className="ghost" style={{ marginBottom: 12 }} onClick={addAsset}>＋ Add asset bucket</button>
             {msg && <p style={{ fontSize: 13, color: "var(--profit)" }}>{msg}</p>}
             <button className="primary" style={{ width: "100%" }} type="submit">Save plan</button>
           </form>

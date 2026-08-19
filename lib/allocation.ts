@@ -1,5 +1,9 @@
 import { roundPaise } from "./money";
 
+// A user-defined asset bucket (e.g. long-term equity, bonds, cash reserve) that
+// takes a fixed % of a profit month, on top of the four core buckets.
+export type AssetBucket = { id: string; name: string; pct: number };
+
 // All amounts in integer paise. Percentages are 0-100 whole numbers.
 export type AllocConfig = {
   reinvestPct: number;      // 35 — back into trading capital
@@ -11,6 +15,7 @@ export type AllocConfig = {
   milestonePaise: number;   // trading-capital growth milestone to flag (0 = off)
   debtTotalPaise: number;   // starting total debt to amortise (0 = not tracked)
   startingCapitalPaise: number; // trading capital before the very first logged month
+  assets: AssetBucket[];    // custom asset buckets (equity / bonds / cash / …)
 };
 
 export const DEFAULT_ALLOC_CONFIG: AllocConfig = {
@@ -23,6 +28,7 @@ export const DEFAULT_ALLOC_CONFIG: AllocConfig = {
   milestonePaise: 0,
   debtTotalPaise: 0,
   startingCapitalPaise: 0,
+  assets: [],
 };
 
 // Running state carried in from all prior months.
@@ -43,6 +49,7 @@ export type MonthResult = {
   emergencyPaise: number;   // signed: +deposit on profit, -withdrawal on loss month
   spendsPaise: number;
   debtPaise: number;
+  assetPaise: { id: string; paise: number }[]; // per custom asset bucket
   capitalAfterPaise: number;
   flags: {
     milestoneHit: boolean;       // trading capital crossed milestonePaise this month
@@ -63,6 +70,11 @@ export function allocateMonth(input: MonthInput, config: AllocConfig, state: All
   let reinvest = 0, emergency = 0, spends = 0, debt = 0;
   let emergencyBalAfter = state.emergencyBalancePaise;
   let capAfter = capBefore;
+  // Custom asset buckets only receive an allocation on profit months.
+  const assetPaise = config.assets.map(a => ({
+    id: a.id,
+    paise: isLoss ? 0 : roundPaise((a.pct / 100) * net),
+  }));
 
   if (isLoss) {
     // LOSS MONTH: the loss reduces trading capital directly; no allocation buckets are
@@ -107,6 +119,7 @@ export function allocateMonth(input: MonthInput, config: AllocConfig, state: All
     emergencyPaise: emergency,
     spendsPaise: spends,
     debtPaise: debt,
+    assetPaise,
     capitalAfterPaise: capAfter,
     flags: {
       milestoneHit: config.milestonePaise > 0

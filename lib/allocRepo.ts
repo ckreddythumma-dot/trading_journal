@@ -24,6 +24,7 @@ export type MonthView = {
   id: string; month: string; note: string | null;
   netRupees: number; isLoss: boolean;
   reinvestRupees: number; emergencyRupees: number; spendsRupees: number; debtRupees: number;
+  assets: { id: string; name: string; rupees: number }[];
   capitalBeforeRupees: number; capitalAfterRupees: number;
   flags: ReturnType<typeof allocateMonth>["flags"];
 };
@@ -38,6 +39,7 @@ export type AllocSummary = {
   runReinvestRupees: number;
   runSpendsRupees: number;
   runDebtRupees: number;
+  assetTotals: { id: string; name: string; rupees: number }[];
   consecutiveLossStreak: number;
 };
 
@@ -47,6 +49,8 @@ export function computeTimeline(rows: MonthRow[], cfg: AllocConfig): { months: M
   const state: AllocState = { emergencyBalancePaise: 0, debtPaidPaise: 0, prevWasLoss: false };
   let capital = cfg.startingCapitalPaise;
   let runReinvest = 0, runSpends = 0, runDebt = 0, lossStreak = 0;
+  const assetName = new Map(cfg.assets.map(a => [a.id, a.name]));
+  const assetRun = new Map<string, number>(cfg.assets.map(a => [a.id, 0]));
   const months: MonthView[] = [];
 
   for (const r of asc) {
@@ -59,6 +63,7 @@ export function computeTimeline(rows: MonthRow[], cfg: AllocConfig): { months: M
       emergencyRupees: toRupees(res.emergencyPaise),
       spendsRupees: toRupees(res.spendsPaise),
       debtRupees: toRupees(res.debtPaise),
+      assets: res.assetPaise.map(a => ({ id: a.id, name: assetName.get(a.id) ?? a.id, rupees: toRupees(a.paise) })),
       capitalBeforeRupees: toRupees(capital),
       capitalAfterRupees: toRupees(res.capitalAfterPaise),
       flags: res.flags,
@@ -71,6 +76,7 @@ export function computeTimeline(rows: MonthRow[], cfg: AllocConfig): { months: M
     runReinvest += res.reinvestPaise;
     runSpends += res.spendsPaise;
     runDebt += Math.max(0, res.debtPaise);
+    for (const a of res.assetPaise) assetRun.set(a.id, (assetRun.get(a.id) ?? 0) + a.paise);
     lossStreak = res.isLoss ? lossStreak + 1 : 0;
   }
 
@@ -87,6 +93,7 @@ export function computeTimeline(rows: MonthRow[], cfg: AllocConfig): { months: M
     runReinvestRupees: toRupees(runReinvest),
     runSpendsRupees: toRupees(runSpends),
     runDebtRupees: toRupees(runDebt),
+    assetTotals: cfg.assets.map(a => ({ id: a.id, name: a.name, rupees: toRupees(assetRun.get(a.id) ?? 0) })),
     consecutiveLossStreak: lossStreak,
   };
   // newest month first for display

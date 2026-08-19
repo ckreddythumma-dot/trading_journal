@@ -14,6 +14,7 @@ function configToView(c: AllocConfig) {
     milestoneRupees: toRupees(c.milestonePaise),
     debtTotalRupees: toRupees(c.debtTotalPaise),
     startingCapitalRupees: toRupees(c.startingCapitalPaise),
+    assets: c.assets,
   };
 }
 

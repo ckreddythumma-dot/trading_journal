@@ -15,6 +15,11 @@ const Body = z.object({
   milestoneRupees: z.number().nonnegative(),
   debtTotalRupees: z.number().nonnegative(),
   startingCapitalRupees: z.number().nonnegative(),
+  assets: z.array(z.object({
+    id: z.string().min(1).max(40),
+    name: z.string().min(1).max(40),
+    pct: z.number().min(0).max(100),
+  })).max(12).optional(),
 });
 
 export async function PUT(req: Request) {
@@ -31,6 +36,7 @@ export async function PUT(req: Request) {
     milestonePaise: toPaise(d.milestoneRupees),
     debtTotalPaise: toPaise(d.debtTotalRupees),
     startingCapitalPaise: toPaise(d.startingCapitalRupees),
+    ...(d.assets ? { assets: d.assets } : {}),
   };
   await saveConfig(uid, patch);
   return NextResponse.json({ ok: true });

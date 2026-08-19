@@ -76,6 +76,14 @@ test("capital milestone flag fires on crossing", () => {
   expect(r.flags.milestoneHit).toBe(true);
 });
 
+test("custom asset buckets take their % on profit months, nothing on losses", () => {
+  const assets = [{ id: "eq", name: "Equity", pct: 10 }, { id: "bond", name: "Bonds", pct: 5 }];
+  const profit = allocateMonth({ netPnlPaise: 10_000_000, capitalBeforePaise: 0 }, cfg({ assets }), st());
+  expect(profit.assetPaise).toEqual([{ id: "eq", paise: 1_000_000 }, { id: "bond", paise: 500_000 }]);
+  const loss = allocateMonth({ netPnlPaise: -10_000_000, capitalBeforePaise: 5_000_000 }, cfg({ assets }), st());
+  expect(loss.assetPaise).toEqual([{ id: "eq", paise: 0 }, { id: "bond", paise: 0 }]);
+});
+
 test("debt cleared flag", () => {
   const r = allocateMonth(
     { netPnlPaise: 10_000_000, capitalBeforePaise: 0 },
